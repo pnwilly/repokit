@@ -1,0 +1,29 @@
+name: Tool attribution
+description: Strip coding-tool attribution from the pull request's title and body, and fail when a commit message holds it.
+
+inputs:
+  token:
+    description: "A token that can edit the pull request. The job needs `pull-requests: write`."
+    default: ${{ github.token }}
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/checkout@v7
+      with:
+        fetch-depth: 0
+
+    - name: Strip attribution from the title and body
+      shell: bash
+      env:
+        GITHUB_TOKEN: ${{ inputs.token }}
+        PYTHONPATH: ${{ github.action_path }}/../..
+      run: python3 -m repokit.attribution --pull-request
+
+    - name: Check commit messages
+      shell: bash
+      env:
+        PYTHONPATH: ${{ github.action_path }}/../..
+        BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      run: python3 -m repokit.attribution --range "$BASE_SHA" "$HEAD_SHA"

@@ -1,0 +1,29 @@
+name: Real-site identifiers
+description: Fail when a pull request's changes, commit messages, title or body hold identifiers of a real site.
+
+inputs:
+  patterns:
+    description: The private pattern list, one regex per line. Pass the IDENTIFIER_PATTERNS secret.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/checkout@v7
+      with:
+        fetch-depth: 0
+
+    - name: Check changes, commit messages, title and body
+      shell: bash
+      env:
+        IDENTIFIER_PATTERNS: ${{ inputs.patterns }}
+        PYTHONPATH: ${{ github.action_path }}/../..
+        BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        PR_TITLE: ${{ github.event.pull_request.title }}
+        PR_BODY: ${{ github.event.pull_request.body }}
+      run: |
+        status=0
+        python3 -m repokit.identifiers --range "$BASE_SHA" "$HEAD_SHA" || status=1
+        printf '%s\n\n%s\n' "$PR_TITLE" "$PR_BODY" | python3 -m repokit.identifiers --text "PR title and body" || status=1
+        exit $status

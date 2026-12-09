@@ -1,0 +1,113 @@
+name: Notify the PR author of CI results
+description: >
+  Comment the CI result for a PR's latest commit, once, and assign the author, since GitHub does not
+  notify you of your own PRs. Run it on `workflow_run: completed` for every PR workflow: each finished
+  workflow checks whether everything has settled, so no job sits waiting. Checks from outside GitHub
+  Actions, such as CodeQL, get a short bounded wait. The job needs `actions: read`, `checks: read`,
+  `pull-requests: write` and a concurrency group on the commit, so two finishes cannot both comment.
+
+inputs:
+  login:
+    description: Only PRs by this GitHub login are reported.
+    required: true
+  max_wait_minutes:
+    description: How long to wait for checks from outside GitHub Actions once the workflows are done.
+    default: "10"
+
+runs:
+  using: composite
+  steps:
+    - name: Report the CI result for the PR's latest commit
+      uses: actions/github-script@v8
+      env:
+        LOGIN: ${{ inputs.login }}
+        MAX_WAIT_MINUTES: ${{ inputs.max_wait_minutes }}
+      with:
+        script: |
+          const { owner, repo } = context.repo;
+          const wait = (seconds) => new Promise((resolve) => setTimeout(resolve, seconds * 1000));
+          const failed = ["failure", "cancelled", "timed_out", "action_required", "startup_failure"];
+
+          const run = context.payload.workflow_run;
+          const number = run ? run.pull_requests?.[0]?.number : context.payload.pull_request?.number;
+          if (!number) return core.info("No pull request for this run");
+          const { data: pr } = await github.rest.pulls.get({ owner, repo, pull_number: number });
+          if (pr.user.login !== process.env.LOGIN) return core.info(`PR is by ${pr.user.login}`);
+          if (run && run.head_sha !== pr.head.sha) return core.info("A newer push replaced this commit");
+
+          const sha = pr.head.sha;
+          const commit = sha.slice(0, 7);
+          const marker = `<!-- self-pr-notification ${sha} -->`;
+          const comments = await github.paginate(github.rest.issues.listComments, {
+            owner, repo, issue_number: number, per_page: 100,
+          });
+          if (comments.some((comment) => comment.body?.includes(marker))) return core.info("Already reported");
+
+          // Required checks may register late or not at all. Free private repos have no branch rules.
+          let required = [];
+          try {
+            const rules = await github.rest.repos.getBranchRules({ owner, repo, branch: pr.base.ref });
+            required = rules.data
+              .filter((rule) => rule.type === "required_status_checks")
+              .flatMap((rule) => rule.parameters.required_status_checks.map((check) => check.context));
+          } catch (error) {
+            core.info(`No branch rules: ${error.message}`);
+          }
+
+          const state = async () => {
+            // The latest run of each workflow; an older run on this commit may have been cancelled by a rerun.
+            const latest = new Map();
+            for (const workflow of await github.paginate(github.rest.actions.listWorkflowRunsForRepo, {
+              owner, repo, head_sha: sha, per_page: 100,
+            })) {
+              if (workflow.id === context.runId || workflow.event === "workflow_run") continue;
+              const seen = latest.get(workflow.workflow_id);
+              if (!seen || workflow.run_number > seen.run_number) latest.set(workflow.workflow_id, workflow);
+            }
+            const workflows = [...latest.values()];
+            const checks = await github.paginate(github.rest.checks.listForRef, {
+              owner, repo, ref: sha, per_page: 100,
+            });
+            const outside = checks.filter((check) => check.app?.slug !== "github-actions");
+            const missing = required.filter((name) => !checks.some((check) => check.name === name));
+            const running = [
+              ...workflows.filter((w) => w.status !== "completed").map((w) => w.name),
+              ...outside.filter((c) => c.status !== "completed").map((c) => c.name),
+              ...missing,
+            ];
+            const failures = [
+              ...workflows.filter((w) => failed.includes(w.conclusion)).map((w) => w.name),
+              ...outside.filter((c) => failed.includes(c.conclusion)).map((c) => c.name),
+            ];
+            // Dynamic workflows, such as CodeQL default setup, never trigger workflow_run, so they get the bounded wait.
+            const actionsRunning = workflows.some((w) => w.status !== "completed" && w.event !== "dynamic");
+            return { running, failures, actionsRunning, total: workflows.length + outside.length };
+          };
+
+          let current = await state();
+          // Another workflow is still running; its own completion will trigger this again.
+          if (run && current.actionsRunning) return core.info(`Waiting on: ${current.running.join(", ")}`);
+          const deadline = Date.now() + Number(process.env.MAX_WAIT_MINUTES) * 60 * 1000;
+          while (current.running.length && Date.now() < deadline) {
+            await wait(30);
+            current = await state();
+          }
+
+          const summary = current.running.length
+            ? `CI still running on ${commit}: ${current.running.join(", ")}.`
+            : current.failures.length
+              ? `CI failed on ${commit}: ${current.failures.join(", ")}.`
+              : current.total
+                ? `CI passed on ${commit}.`
+                : `No CI checks ran on ${commit}.`;
+
+          // The first result notifies through the assignment; later ones through a mention,
+          // since a repeat assignment is silent.
+          const assigned = pr.assignees?.some((assignee) => assignee.login === pr.user.login);
+          if (!assigned) {
+            await github.rest.issues.addAssignees({ owner, repo, issue_number: number, assignees: [pr.user.login] });
+          }
+          await github.rest.issues.createComment({
+            owner, repo, issue_number: number,
+            body: assigned ? `${marker}\n@${pr.user.login} ${summary}` : `${marker}\n${summary}`,
+          });

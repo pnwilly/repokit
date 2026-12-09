@@ -1,0 +1,39 @@
+[project]
+name = "repokit"
+description = "Shared checks, hooks and release tooling for my repositories."
+requires-python = ">=3.11"
+dynamic = ["version"]
+
+[project.scripts]
+repokit-attribution = "repokit.attribution:main"
+repokit-identifiers = "repokit.identifiers:main"
+repokit-release = "repokit.release:main"
+repokit-secrets = "repokit.leaks:main"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["repokit"]
+
+[tool.setuptools.dynamic]
+version = { attr = "repokit.__version__" }
+
+[tool.setuptools.package-data]
+repokit = ["gitleaks.toml"]
+
+[tool.ruff]
+line-length = 110
+target-version = "py311"
+
+[tool.ruff.format]
+indent-style = "tab"
+
+[tool.ruff.lint]
+select = ["F", "E", "W", "I", "UP", "B", "RUF"]
+ignore = ["W191", "E501"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

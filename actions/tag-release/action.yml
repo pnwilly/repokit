@@ -1,0 +1,47 @@
+name: Tag release
+description: >
+  Tag the commit when a push changes the app's __version__. The job needs `contents: write`
+  and a concurrency group, so two quick merges cannot race for one tag.
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/checkout@v7
+      with:
+        fetch-depth: 0
+
+    - name: Tag the version this push sets
+      shell: bash
+      env:
+        PYTHONPATH: ${{ github.action_path }}/../..
+        BEFORE: ${{ github.event.before }}
+      run: |
+        version=$(python3 -m repokit.release --version-at "$GITHUB_SHA")
+        if [ -z "$version" ]; then
+          echo "::error::No __version__ in the app's __init__.py"
+          exit 1
+        fi
+        if [ "$version" = "$(python3 -m repokit.release --version-at "$BEFORE")" ]; then
+          echo "Version stays $version; nothing to tag"
+          exit 0
+        fi
+        tag="v$version"
+        if existing=$(git rev-list -n 1 "$tag" 2>/dev/null); then
+          if [ "$existing" = "$GITHUB_SHA" ]; then
+            echo "$tag already tags this commit"
+            exit 0
+          fi
+          echo "::error::$tag already tags $existing; bump to a version not used before"
+          exit 1
+        fi
+        git tag "$tag" "$GITHUB_SHA"
+        git push origin "$tag"
+        # The GitHub Release is published from the owner's account, never this workflow's.
+        {
+          echo "Tagged $GITHUB_SHA as $tag. Publish its GitHub Release from the owner's account:"
+          echo
+          echo '```bash'
+          echo "git fetch --tags && git checkout $tag"
+          echo "gh release create $tag --title $tag --notes \"\$(uvx --from git+https://github.com/pnwilly/repokit repokit-release --notes $version)\""
+          echo '```'
+        } >> "$GITHUB_STEP_SUMMARY"

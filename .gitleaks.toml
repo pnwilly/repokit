@@ -1,0 +1,7 @@
+# repokit's own scan: its shared rules, plus the test file that holds deliberate real-looking samples.
+[extend]
+path = "repokit/gitleaks.toml"
+
+[[allowlists]]
+description = "Rule tests use real-looking samples on purpose"
+paths = ['''^tests/test_gitleaks_rules\.py$''']

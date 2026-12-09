@@ -1,0 +1,32 @@
+- id: secrets
+  name: Check staged changes for secrets and personal data
+  entry: repokit-secrets
+  language: python
+  pass_filenames: false
+  always_run: true
+  stages: [pre-commit, manual]
+
+- id: identifiers
+  name: Check staged changes for real-site identifiers
+  description: "Pass `args: [--set, <name>]` to read patterns from ~/.config/identifiers/<name>."
+  entry: repokit-identifiers --staged
+  language: python
+  pass_filenames: false
+  always_run: true
+  stages: [pre-commit, manual]
+
+- id: identifiers-message
+  name: Check the commit message for real-site identifiers
+  entry: repokit-identifiers --commit-msg
+  language: python
+  pass_filenames: false
+  always_run: true
+  stages: [commit-msg]
+
+- id: attribution-message
+  name: Check the commit message for tool attribution
+  entry: repokit-attribution --commit-msg
+  language: python
+  pass_filenames: false
+  always_run: true
+  stages: [commit-msg]

@@ -1,0 +1,22 @@
+# Copy to .github/workflows/tag-release.yml, replace <sha>, and set the branch and version file.
+name: Tag Release
+
+on:
+  push:
+    branches: [main]
+    paths: ["*/__init__.py"]
+
+permissions:
+  contents: write
+
+# One tagging run at a time, so two quick merges cannot race for the same tag.
+concurrency:
+  group: tag-release
+  cancel-in-progress: false
+
+jobs:
+  tag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: pnwilly/repokit/actions/tag-release@<sha>
