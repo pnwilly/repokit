@@ -11,7 +11,7 @@ Shared checks, hooks and release tooling for my repositories. Each repository pi
 | `actions/attribution` | CI | Strips coding-tool attribution from the PR title and body, and fails when a commit message holds it. |
 | `actions/review` | CI | Claude Code reviews the PR, reading the earlier comments first so findings are not repeated. |
 | `actions/notify` | CI | Comments the CI result for the PR's latest commit, once, and assigns the author. Driven by `workflow_run`, so no job sits waiting. |
-| `actions/release-status` | CI | Reports what is unreleased since the last tag and whether a release is due. |
+| `actions/release-status` | CI | Reports what is unreleased since the last tag and whether a release is due today (see [Release cadence](#release-cadence)). |
 | `actions/tag-release` | CI | Tags the commit when a push changes the app's `__version__`. |
 | `secrets`, `identifiers`, `identifiers-message`, `attribution-message` | pre-commit | The same checks on your machine before a commit exists. |
 
@@ -36,6 +36,17 @@ The app is the `[project] name` in `pyproject.toml`; its version is `__version__
    ```
 
    The secrets hook needs [gitleaks](https://github.com/gitleaks/gitleaks#installing) on your PATH.
+
+## Release cadence
+
+Repositories release in daily batches:
+
+- Each PR adds its notes under the Unreleased heading of `CHANGELOG.md`.
+- At most one release a day: the last PR to merge that day ends with `bump: version X`, which sets `__version__` and renames the Unreleased heading. The tag and the GitHub Release follow on merge.
+- A second release the same day is only for a fix to a production blocker, such as records nobody can approve or save.
+- Code lines and new patches are reported for information. A new patch takes effect only once its release is deployed, so ship it in that day's release when the feature needs it live.
+
+`actions/release-status` applies this: it reports a release as due when there are commits since the last tag and no version was tagged today (UTC), and warns when a PR bumps again on a day that already has a release.
 
 ## Private data
 

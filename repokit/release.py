@@ -1,5 +1,8 @@
 """Report what is unreleased since the last version tag and whether the batch is due a release.
 
+Releases go out at most once a day: a batch is due when it has commits and no version was tagged today
+(UTC). Code lines and new patches are reported but do not make a release due on their own.
+
 The app is the `[project] name` in pyproject.toml; its version is `__version__` in <app>/__init__.py
 and its patches are listed in <app>/patches.txt when the app has them.
 
@@ -16,9 +19,9 @@ import subprocess
 import sys
 import tomllib
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 
-CODE_LINES_DUE = 200
 NOT_CODE = (":!tests", ":!*/tests/*", ":!*.md")
 EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
 CHANGELOG = "CHANGELOG.md"
@@ -89,23 +92,39 @@ class Batch:
 	code_lines: int
 	patches: list[str]
 	commits: int
+	tagged_on: str = ""
+	today: str = ""
 
 	@property
 	def is_bumped(self) -> bool:
 		return self.version != self.tag.removeprefix("v")
 
 	@property
+	def is_released_today(self) -> bool:
+		return bool(self.tag) and self.tagged_on == self.today
+
+	@property
 	def is_release_due(self) -> bool:
-		return self.code_lines >= CODE_LINES_DUE or bool(self.patches)
+		return self.commits > 0 and not self.is_bumped and not self.is_released_today
 
 
 def summary(batch: Batch, issue: str = "") -> str:
-	if batch.is_bumped:
+	if batch.is_bumped and batch.is_released_today:
+		verdict = (
+			f"Releases v{batch.version}, a second release today after {batch.tag}. Keep that for a fix to a "
+			"production blocker; otherwise leave the bump for tomorrow's release."
+		)
+	elif batch.is_bumped:
 		verdict = f"Releases v{batch.version}; the tag is created when this reaches the default branch."
+	elif batch.is_released_today:
+		verdict = (
+			f"{batch.tag} was released today. Notes go under Unreleased; the next release is tomorrow, "
+			"unless this fixes a production blocker."
+		)
 	elif batch.is_release_due:
-		verdict = "Release due: add `bump: version X` as the last commit of this PR."
+		verdict = "Release due today: add `bump: version X` as the last commit of the day's last PR to merge."
 	else:
-		verdict = "No release needed yet; changelog notes go under Unreleased."
+		verdict = "Nothing unreleased."
 	since = batch.tag or "the first commit"
 	text = (
 		f"### Release\n\nSince {since}: {batch.code_lines} code lines (tests and Markdown excluded), "
@@ -138,7 +157,13 @@ def collect(exclude: list[str]) -> Batch:
 		code_lines=count_code_lines(git("diff", "--numstat", base, "HEAD", "--", *pathspecs)),
 		patches=new_patches(git("diff", "-U0", base, "HEAD", "--", f"{app}/patches.txt")),
 		commits=int(commits),
+		tagged_on=utc_day(int(git("log", "-1", "--format=%ct", tag))) if tag else "",
+		today=utc_day(datetime.now(UTC).timestamp()),
 	)
+
+
+def utc_day(timestamp: float) -> str:
+	return datetime.fromtimestamp(timestamp, UTC).date().isoformat()
 
 
 def report(exclude: list[str]) -> str:
