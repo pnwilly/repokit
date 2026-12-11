@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented in this file. The format is based on Keep a Changelog.
 
+## [Unreleased]
+
+### Changed
+
+- Releases go out at most once a day. `release-status` reports a release as due when there are commits since the last tag and none was tagged today (UTC), says so when one already was, and warns when a PR bumps a second time in a day; code lines and new patches no longer make a release due on their own. The README describes the cadence
+
 ## [0.1.0] - 2026-12-09
 
 ### Added

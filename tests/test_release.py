@@ -10,10 +10,29 @@ KEEP_A_CHANGELOG = (
 )
 
 
-def test_release_is_due_on_a_new_patch_or_enough_code():
-	assert Batch("v1.0.0", "1.0.0", 10, ["shop.patches.fix"], 1).is_release_due
-	assert Batch("v1.0.0", "1.0.0", 200, [], 1).is_release_due
-	assert not Batch("v1.0.0", "1.0.0", 199, [], 1).is_release_due
+def daily_batch(tagged_on="2026-03-01", version="1.0.0", commits=1, code_lines=10):
+	return Batch("v1.0.0", version, code_lines, [], commits, tagged_on=tagged_on, today="2026-03-02")
+
+
+def test_release_is_due_once_a_day_whatever_the_size():
+	assert daily_batch(code_lines=1).is_release_due
+	assert not daily_batch(tagged_on="2026-03-02", code_lines=5000).is_release_due
+	assert not daily_batch(commits=0, code_lines=0).is_release_due
+	assert not daily_batch(version="1.0.1").is_release_due
+
+
+@pytest.mark.parametrize(
+	("state", "verdict"),
+	[
+		(daily_batch(), "Release due today"),
+		(daily_batch(tagged_on="2026-03-02"), "v1.0.0 was released today"),
+		(daily_batch(tagged_on="2026-03-02", version="1.0.1"), "a second release today after v1.0.0"),
+		(daily_batch(version="1.0.1"), "Releases v1.0.1; the tag is created"),
+		(daily_batch(commits=0, code_lines=0), "Nothing unreleased"),
+	],
+)
+def test_summary_names_the_daily_release_state(state, verdict):
+	assert verdict in release.summary(state)
 
 
 def test_new_patches_ignore_sections_and_comments():
@@ -63,7 +82,7 @@ def test_report_counts_code_since_the_tag_and_skips_tests_and_exclusions(repo):
 	)
 	batch = release.collect(["shop/data"])
 	assert (batch.code_lines, batch.patches, batch.commits) == (3, ["shop.patches.fix"], 1)
-	assert batch.is_release_due and not batch.is_bumped
+	assert batch.is_released_today and not batch.is_release_due and not batch.is_bumped
 
 
 def test_version_at_reads_any_commit(repo):
